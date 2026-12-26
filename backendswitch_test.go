@@ -80,7 +80,7 @@ func TestBackendSwitchResetsSessionStateButKeepsTheTranscript(t *testing.T) {
 	m.baseCtxLimit = 200_000
 	before := m.engine
 
-	if cmd := m.commitBackend(backendCodex); cmd == nil {
+	if cmd := m.swapBackend(backendCodex, "", "nothing carried"); cmd == nil {
 		t.Fatal("a real switch should return the new engine's startup commands")
 	}
 
@@ -97,8 +97,8 @@ func TestBackendSwitchResetsSessionStateButKeepsTheTranscript(t *testing.T) {
 		t.Error("an earlier entry was lost")
 	}
 	last := m.entries[len(m.entries)-1]
-	if !strings.Contains(last.text, "does not carry over") {
-		t.Errorf("the switch must say the conversation is not carried, got %q", last.text)
+	if !strings.Contains(last.text, "nothing carried") {
+		t.Errorf("the switch must say what became of the conversation, got %q", last.text)
 	}
 
 	// State belonging to the session that ended.

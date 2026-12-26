@@ -17,6 +17,14 @@ const (
 	backendCodex  = "codex"
 )
 
+// backendCommand is the program a backend runs.
+func backendCommand(backend string) string {
+	if backend == backendCodex {
+		return codexCommand
+	}
+	return "claude"
+}
+
 // startEngine spawns the backend the user asked for.
 //
 // The two are not symmetric, and the asymmetry is all in this function so the

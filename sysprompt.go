@@ -203,6 +203,9 @@ func (m *model) commitSysPrompt(id string) tea.Cmd {
 	case m.busy:
 		m.add(entInfo, "→ "+what+" · applies on restart (busy — not interrupting this turn)")
 		return nil
+	case m.opening != "":
+		m.add(entInfo, "→ "+what+" · applies on restart (the first prompt is not sent yet)")
+		return nil
 	case m.session == "":
 		// No session id yet (init hasn't landed), so there's nothing to resume
 		// into; a restart here would drop the conversation.

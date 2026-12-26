@@ -5,6 +5,7 @@ package main
 
 import (
 	"strings"
+	"sync"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -17,6 +18,7 @@ import (
 type fakeEngine struct {
 	sent     []string
 	shutdown bool
+	closing  sync.Once
 }
 
 func (f *fakeEngine) Send(text string) error { f.sent = append(f.sent, text); return nil }
@@ -26,7 +28,7 @@ func (f *fakeEngine) Send(text string) error { f.sent = append(f.sent, text); re
 // (backendswitch_test.go). The rest stay unrecorded: a field nobody asserts is
 // a field that can drift from what it claims to capture. Record one when a test
 // needs it.
-func (f *fakeEngine) Close()                              { f.shutdown = true }
+func (f *fakeEngine) Close()                              { f.closing.Do(func() { f.shutdown = true }) }
 func (f *fakeEngine) Initialize() error                   { return nil }
 func (f *fakeEngine) Interrupt() error                    { return nil }
 func (f *fakeEngine) SetPermissionMode(mode string) error { return nil }

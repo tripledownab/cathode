@@ -4,6 +4,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -85,6 +86,18 @@ func TestSessionItemsFiltersByCwd(t *testing.T) {
 	}
 
 	// Empty cwd disables the filter — used by tests that don't care about it.
+	// It reads no session files either, wherever an empty path would resolve to.
+	t.Setenv("HOME", t.TempDir())
+	root, err := claudeProjectDir("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "stray.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if len(sessionItems(s, "", backendClaude)) != 4 {
 		t.Fatalf("empty-cwd filter should return all entries")
 	}

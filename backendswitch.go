@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"os/exec"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -18,10 +19,10 @@ import (
 // achieve something the running process can do itself.
 //
 // What does NOT survive is the conversation. A claude session id means nothing
-// to codex, and there is no shared transcript format to hand over, so the new
-// backend starts a fresh session. That is stated on screen rather than glossed:
-// a switch that silently forgot the context would be worse than one that says
-// so.
+// to codex, and there is no shared transcript format, so the new backend starts
+// a fresh session. What it gets instead is a note from the old one (handoff.go).
+// When there is nothing to hand over, the switch says so on screen: one that
+// silently forgot the context would be worse.
 
 // backendItems is the /backend picker.
 func backendItems(current string) []pickerItem {
@@ -40,7 +41,8 @@ func backendItems(current string) []pickerItem {
 	return items
 }
 
-// commitBackend swaps the running subprocess for the other backend's.
+// commitBackend switches to the other backend: at once when there is no
+// conversation yet, and otherwise when the running one has written its note.
 //
 // Every path that declines says why. A silent return reads as "switched" and is
 // not — the same rule commitSysPrompt follows.
@@ -53,10 +55,21 @@ func (m *model) commitBackend(name string) tea.Cmd {
 	case name == sessionBackend(m.backend):
 		m.add(entInfo, "→ already on "+agentName(name))
 		return nil
+	case m.handoff != nil:
+		m.add(entInfo, m.handoff.waiting())
+		return nil
+	case m.opening != "" && m.session != "":
+		// A resumed conversation, which the prompt belongs to.
+		m.add(entInfo, "→ backend: the first prompt is not sent yet · "+agentName(m.backend)+" is starting")
+		return nil
 	case m.busy:
 		// Mid-turn the old engine still owns a running turn and an approval may
 		// be waiting on a reply channel that is about to be dropped.
 		m.add(entInfo, "→ backend: busy — interrupt the turn first (esc)")
+		return nil
+	case m.turnOpen:
+		// Not "press esc": cathode did not send this turn, so esc would quit.
+		m.add(entInfo, "→ backend: "+agentName(m.backend)+" is still working · switch when it is done")
 		return nil
 	case m.prog.get() == nil:
 		// Nothing to pipe a new engine into. Only reachable before the program
@@ -65,6 +78,19 @@ func (m *model) commitBackend(name string) tea.Cmd {
 		return nil
 	}
 
+	// Without the other CLI the switch cannot happen, so go straight to the
+	// error rather than pay for a note first.
+	if _, err := exec.LookPath(backendCommand(name)); err == nil && m.session != "" {
+		return m.askForHandoff(name)
+	}
+	// A first prompt that still waits for the old engine goes to the new one.
+	return m.swapBackend(name, m.opening, "new session, the conversation does not carry over")
+}
+
+// swapBackend replaces the running subprocess. opening is the first turn for
+// the new one, or "", and said is what the transcript says about the
+// conversation.
+func (m *model) swapBackend(name, opening, said string) tea.Cmd {
 	eng, approvals, err := m.spawnBackend(name)
 	if err != nil {
 		// The old engine is untouched and still running, so the session goes on.
@@ -73,8 +99,15 @@ func (m *model) commitBackend(name string) tea.Cmd {
 	}
 
 	old := m.engine
+	m.running.engines = append(m.running.engines, eng)
 	m.engine = eng
 	m.backend = name
+	// A server that was already there has its waiter. A second one would put a
+	// second approval in the pane over the first, which then never gets a reply.
+	var wait tea.Cmd
+	if approvals != m.approvals {
+		wait = waitApproval(approvals)
+	}
 	m.approvals = approvals
 	m.resetForBackend()
 
@@ -84,9 +117,10 @@ func (m *model) commitBackend(name string) tea.Cmd {
 	go eng.Pipe(m.prog.get())
 
 	m.input.Placeholder = promptPlaceholder(name)
-	m.add(entInfo, fmt.Sprintf("— switched to %s · new session, the conversation does not carry over —", agentName(name)))
+	m.opening = opening // sent when the handshake is done (startOpening)
+	m.add(entInfo, fmt.Sprintf("— switched to %s · %s —", agentName(name), said))
 	m.rerender() // the reply label and header name the backend (agentname.go)
-	return tea.Batch(requestModels(eng), waitApproval(approvals))
+	return tea.Batch(requestModels(eng), wait)
 }
 
 // spawnBackend starts the engine for name, and the approvals server it needs.
@@ -150,7 +184,7 @@ func (m *model) resetForBackend() {
 	m.lastCost = 0
 	m.outTokens = 0
 	m.ctxTokens = 0
-	m.busy = false
+	m.busy, m.turnOpen = false, false
 	m.stopCompacting()
 
 	// The context window belongs to the model that is gone. Back to the -ctx

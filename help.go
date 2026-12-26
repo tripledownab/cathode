@@ -58,7 +58,7 @@ func helpText(backend string) string {
 	b.WriteString("  ctrl+↑ / ↓    prompt history (always)\n")
 	b.WriteString("  shift+↑ / ↓   jump to your previous / next prompt in the transcript\n")
 	b.WriteString("  shift+scroll  drop into select mode (terminals that forward it; /mouse returns)\n")
-	b.WriteString("  esc           interrupt the running turn (or quit when idle)\n")
+	b.WriteString("  esc           interrupt the running turn, or the wait for a handoff note (quit when idle)\n")
 	b.WriteString("  ctrl+c        clear the prompt · interrupt the turn · again to quit\n")
 	b.WriteString("commands:\n")
 	for _, c := range cmds {

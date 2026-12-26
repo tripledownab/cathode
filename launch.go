@@ -24,6 +24,7 @@ type launchConfig struct {
 	Spinner   string     // throbber style id
 	ResumeID  string     // session to replay into the transcript, or ""
 	SysPrompt string     // standing instructions in force, or ""
+	Opening   string     // first turn, sent as soon as the agent is ready, or ""
 
 	// EngineCfg is the claude launch config, kept so /backend can re-spawn a
 	// backend without a re-exec (backendswitch.go). Prog is the running program,

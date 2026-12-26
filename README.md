@@ -57,6 +57,7 @@ claude login            # one-time, with your Pro/Max credentials only
 go mod download         # fetch deps (go.sum is checked in)
 go run .                # AUTO (build) by default; -mode ask | plan | bypass to switch
 go run . -backend codex # or drive codex instead (needs `codex login`)
+go run . -- "fix the failing test"   # start with a first prompt
 ```
 
 Preflight: run `claude` once interactively and confirm `/status` shows the
@@ -104,9 +105,15 @@ would divert billing to one.
 Codex needs `codex login` completed, the same way claude needs `claude login`.
 
 `/backend` switches between them **inside a running session**, with no restart.
-The transcript stays on screen; the conversation does not carry over, because a
-session id from one backend means nothing to the other. The switch says so
-rather than leaving you to notice.
+The transcript stays on screen. The new agent cannot open the old one's
+conversation, so it gets a note instead: the agent you are leaving writes down
+the goal, what was decided, what is done and the next step, with no means to
+change a file. The new one gets that as its first prompt, says what it
+understood, and waits for you.
+
+While the note is written, `esc` switches without it and `ctrl+c` stays where you
+are. When there is no note — you did not wait, or the old agent is at its usage
+limit — the first and the latest messages on screen go instead.
 
 The codex backend is newer and narrower than the claude one:
 
@@ -125,8 +132,8 @@ The codex backend is newer and narrower than the claude one:
   `@` mention into file contents; codex reads the file itself with a tool.
 
 `CATHODE_CODEX_LIVE=1 go test -run TestCodexLive ./...` exercises the backend
-against the real CLI. It spends a turn on your subscription, so it is off by
-default.
+against the real CLI, and `/backend` against both. It spends turns on your
+subscriptions, so it is off by default.
 | `-debug` | `""`    | tee raw stream-json + MCP traffic to this logfile                         |
 
 ## Themes
@@ -169,7 +176,9 @@ Small files by responsibility (the project keeps each one scannable).
 |------|------|
 | `main.go` | flags, mode→permission mapping, wires engine + Bubble Tea program + reader goroutine |
 | `backend.go` | the `Engine` seam: the calls the UI makes, and nothing about the wire format |
-| `backendpick.go` | picks the backend `-backend` asked for; the only file that knows both exist |
+| `backendpick.go` | picks the backend `-backend` asked for |
+| `backendswitch.go` | `/backend`: swaps the running subprocess for the other backend's |
+| `handoff.go`, `handoffnote.go` | the wait for the note a switch hands over, and the run that writes it |
 | `engine.go` | the long-lived `claude` subprocess: spawn, env-scrub, bidirectional NDJSON stdin/stdout |
 | `codex*.go` | the codex backend: JSON-RPC framing, thread and turn lifecycle, event adapter |
 | `agentname.go` | every user-visible mention of the agent, so a label cannot name the wrong one |
