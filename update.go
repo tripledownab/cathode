@@ -4,6 +4,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -133,7 +134,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleCodexEvent(msg.frame)
 
 	case engineInitErrMsg:
+		if msg.engine != m.engine {
+			break // /backend replaced it, and closing it is what failed the handshake
+		}
 		m.add(entError, "handshake failed: "+msg.err.Error())
+		if m.opening != "" {
+			// Back to the prompt, where it can be sent to whatever starts next.
+			m.input.SetValue(strings.TrimSpace(m.opening + "\n\n" + m.input.Value()))
+			m.opening = ""
+			m.add(entError, "the first prompt was not sent, and is in the input")
+		}
+
+	case engineReadyMsg:
+		cmds = append(cmds, m.startOpening(msg.engine))
+
+	case handoffMsg:
+		cmds = append(cmds, m.finishHandoff(msg))
 
 	case pendingApprovalMsg:
 		// AskUserQuestion is a question, not a permission. Always present it — even
@@ -161,7 +177,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.req.reply <- approvalReply{allow: true}
 			m.add(entInfo, "✓ auto-approved "+msg.req.toolName)
 			m.refreshBody() // early return — keep the cached body current
-			return m, waitApproval(m.approvals)
+			return m, m.nextApproval()
 		}
 		m.pending = &msg.req
 
@@ -171,7 +187,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if sessionBackend(m.backend) != backendClaude {
 			return m, nil
 		}
-		m.busy = false
+		m.busy, m.turnOpen = false, false
 		m.stopCompacting()
 		note := "session ended"
 		if msg.err != nil {

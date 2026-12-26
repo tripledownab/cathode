@@ -135,6 +135,10 @@ func (m model) handleKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 		m.picker.twoLine = true
 		return m, nil, true
 	case "ctrl+t":
+		if m.handoff != nil { // its commands go to the agent being replaced
+			m.add(entInfo, m.handoff.waiting())
+			return m, nil, true
+		}
 		m.picker = newPicker("slash", "COMMANDS", m.paletteItems(), m.w, m.h)
 		return m, nil, true
 	case "ctrl+g":
@@ -173,7 +177,7 @@ func (m model) handleApprovalKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 		m.pending.reply <- approvalReply{allow: false}
 		m.add(entInfo, "✗ denied "+m.pending.toolName)
 		m.pending = nil
-		return m, waitApproval(m.approvals), true
+		return m, m.nextApproval(), true
 	case "ctrl+c":
 		// Deny this tool (cancel the pending action) and arm the exit hint, but
 		// don't quit on the first press — a second Ctrl+C within the window does,
@@ -182,12 +186,12 @@ func (m model) handleApprovalKey(msg tea.KeyMsg) (model, tea.Cmd, bool) {
 		m.add(entInfo, "✗ denied "+m.pending.toolName)
 		m.pending = nil
 		m.ctrlCAt = time.Now()
-		return m, tea.Batch(waitApproval(m.approvals), ctrlCHintTick()), true
+		return m, tea.Batch(m.nextApproval(), ctrlCHintTick()), true
 	default:
 		m.pending.reply <- approvalReply{allow: true}
 		m.add(entInfo, "✓ approved "+m.pending.toolName)
 		m.pending = nil
-		return m, waitApproval(m.approvals), true
+		return m, m.nextApproval(), true
 	}
 }
 
@@ -211,7 +215,7 @@ func (m *model) answerQuestion(labels []string) tea.Cmd {
 	q.req.reply <- approvalReply{message: q.answerMessage(), answers: q.answerSet()}
 	m.add(entInfo, "✓ "+q.summary())
 	m.question = nil
-	return waitApproval(m.approvals)
+	return m.nextApproval()
 }
 
 // cancelQuestion dismisses the question (Esc): the agent is told it went
@@ -225,15 +229,24 @@ func (m *model) cancelQuestion() tea.Cmd {
 	q.req.reply <- approvalReply{message: "The user dismissed the question without answering."}
 	m.add(entInfo, "✗ dismissed question")
 	m.question = nil
-	return waitApproval(m.approvals)
+	return m.nextApproval()
 }
 
-// handleEsc cascades: interrupt in-flight → quit. So a stray Esc with work in
-// flight aborts the current turn (the way to undo a mis-sent steer) rather than
-// dropping the whole session.
+// handleEsc cascades: interrupt in-flight → stop waiting for a handoff → quit.
+// So a stray Esc with work in flight aborts the current turn (the way to undo a
+// mis-sent steer) rather than dropping the whole session.
 func (m model) handleEsc() (model, tea.Cmd, bool) {
 	if m.busy {
 		return m.interrupt(), nil, true
+	}
+	if m.handoff != nil {
+		m.handoff.cancel() // switch without the note; see finishHandoff
+		return m, nil, true
+	}
+	if m.opening != "" {
+		// The first turn is about to start, and an esc that came just before
+		// it was meant for it or for the note.
+		return m, nil, true
 	}
 	return m, tea.Quit, true
 }
@@ -270,6 +283,12 @@ func (m model) handleCtrlC() (model, tea.Cmd, bool) {
 	m.ctrlCAt = time.Now()
 	if m.busy {
 		m = m.interrupt()
+	}
+	if m.handoff != nil {
+		m.handoff.cancel()
+		m.handoff = nil
+		m.add(entInfo, "→ backend: staying on "+agentName(m.backend))
+		return m, ctrlCHintTick(), true // the draft was not what this was for
 	}
 	// Clearing the draft is the cheapest thing this key can do, so it happens on
 	// the first press — a prompt that went wrong is discarded with one key instead
@@ -314,6 +333,12 @@ func (m model) handleEnter() (model, tea.Cmd, bool) {
 	if text == "" {
 		return m, nil, false
 	}
+	// The running agent is about to be replaced, so a turn given to it now would
+	// be lost. The draft stays in the prompt for the next one.
+	if m.handoff != nil && text != "/quit" {
+		m.add(entInfo, m.handoff.waiting())
+		return m, nil, true
+	}
 	// Slash command intercept: our in-process commands run here. A command we
 	// don't recognize is NOT an error — it falls through to the send path below
 	// and goes to claude as a normal turn, so claude's own / custom / plugin
@@ -324,6 +349,10 @@ func (m model) handleEnter() (model, tea.Cmd, bool) {
 			nm.hist.Append(text)
 			return nm, cmd, true
 		}
+	}
+	if m.opening != "" {
+		m.add(entInfo, "→ the first prompt goes before this one · "+agentName(m.backend)+" is starting")
+		return m, nil, true
 	}
 	m.input.SetValue("")
 	cmd := m.sendTurn(text)
@@ -339,6 +368,11 @@ func (m model) handleEnter() (model, tea.Cmd, bool) {
 // commands) and the command palette, so all reach claude the same way.
 func (m *model) sendTurn(text string) tea.Cmd {
 	m.hist.Append(text)
+	return m.openTurn(text)
+}
+
+// openTurn is sendTurn without the prompt history, for a turn nobody typed.
+func (m *model) openTurn(text string) tea.Cmd {
 	steering := m.busy
 	m.add(entUser, text)
 	// The transcript above shows what the user typed. What claude receives also

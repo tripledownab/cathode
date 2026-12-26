@@ -7,8 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -64,6 +67,10 @@ func nextMode(cur string) string {
 		return "ask"
 	}
 }
+
+// hangupGrace is how long a closed terminal leaves cathode to end its processes,
+// which is more than Close and handoff.stop take.
+const hangupGrace = 10 * time.Second
 
 func main() {
 	backend := flag.String("backend", "claude", "agent CLI to drive: claude | codex")
@@ -142,6 +149,7 @@ func main() {
 		Spinner:   *spin,
 		ResumeID:  *resume,
 		SysPrompt: sysPrompt,
+		Opening:   strings.TrimSpace(strings.Join(flag.Args(), " ")),
 	})
 	m.ctxLimit = parseTokenCount(*ctx)
 	m.baseCtxLimit = m.ctxLimit
@@ -156,18 +164,35 @@ func main() {
 
 	go engine.Pipe(p)
 
+	// A closed terminal ends cathode the way a quit does. The default is to die
+	// on the spot, which would leave a handoff note being written with nobody to
+	// stop it.
+	if !signal.Ignored(syscall.SIGHUP) { // nohup
+		hup := make(chan os.Signal, 1)
+		signal.Notify(hup, syscall.SIGHUP)
+		go func() {
+			<-hup
+			// Quit needs the update loop, which may be stuck.
+			time.AfterFunc(hangupGrace, func() { os.Exit(1) })
+			p.Quit()
+		}()
+	}
+
 	final, err := p.Run()
 	// Tear down the subprocess here, not in the Update loop: Close() blocks on
 	// Wait(), which deadlocks against the Pipe goroutine while the program is
 	// live. Once Run() has returned, p.Send is a no-op so Pipe keeps draining
 	// stdout and claude exits cleanly (see Engine.Close).
-	engine.Close()
+	m.running.shutDown()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "tui error:", err)
 		os.Exit(1)
 	}
 	if fm, ok := final.(model); ok && fm.resumeID != "" {
-		args := buildResumeArgv(os.Args, fm.resumeID, fm.mode)
+		args := buildResumeArgv(withoutPrompt(os.Args, flag.NArg()), fm.resumeID, fm.mode)
+		if fm.backend != *backend {
+			args = withBackend(args, fm.backend)
+		}
 		// syscall.Exec calls execve(2) directly — no $PATH lookup — so
 		// os.Args[0] (often the bare name "doorway") would resolve relative
 		// to cwd. From the repo root that hits the doorway/ subdirectory and
@@ -195,8 +220,61 @@ func main() {
 // capped at replayMax entries (model.go). A long scrollback is shortened by a
 // restart even though nothing was lost from the conversation itself.
 func (m *model) restartResuming(session string) tea.Cmd {
+	if m.opening != "" {
+		m.add(entInfo, "→ no restart yet: the first prompt is not sent · "+agentName(m.backend)+" is starting")
+		return nil
+	}
 	m.resumeID = session
 	return tea.Quit
+}
+
+// withoutPrompt drops the first prompt from an argv, which a restart would
+// otherwise send again. n is how many arguments the flags left over. A -- before
+// them goes too, or the flags a restart adds would be read as a prompt.
+func withoutPrompt(argv []string, n int) []string {
+	argv = argv[:len(argv)-n]
+	if last := len(argv) - 1; last > 0 && argv[last] == "--" {
+		argv = argv[:last]
+	}
+	return argv
+}
+
+// running is every process a session started. The model is copied on each update
+// and lost when the UI panics, so main reaches them through this pointer.
+type running struct {
+	engines []Engine // also those /backend replaced, which may still be on their way out
+	note    *handoff // the latest
+}
+
+// shutDown ends them all.
+func (r *running) shutDown() {
+	var all sync.WaitGroup
+	for _, e := range r.engines {
+		all.Add(1)
+		go func(e Engine) { defer all.Done(); e.Close() }(e)
+	}
+	if r.note != nil {
+		r.note.stop()
+	}
+	all.Wait()
+}
+
+// withBackend makes a restart come back on the backend /backend switched to,
+// which is the one that knows the session. A -model from the launch goes: it
+// names nothing in the other backend's catalogue.
+func withBackend(argv []string, backend string) []string {
+	out := []string{argv[0]}
+	for i := 1; i < len(argv); i++ {
+		name, _, joined := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(argv[i], "-"), "-"), "=")
+		if strings.HasPrefix(argv[i], "-") && (name == "backend" || name == "model") {
+			if !joined {
+				i++ // its value
+			}
+			continue
+		}
+		out = append(out, argv[i])
+	}
+	return append(out, "-backend", backend)
 }
 
 // buildResumeArgv rebuilds an argv that resumes the given session in the given

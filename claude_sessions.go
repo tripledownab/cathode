@@ -115,7 +115,7 @@ func sessionItems(s *sessionStore, cwd, backend string) []pickerItem {
 	// mismatch: resuming one hands a claude session id to a CLI that has never
 	// seen it, and the handshake fails.
 	var fs []sessionInfo
-	if sessionBackend(backend) == backendClaude {
+	if cwd != "" && sessionBackend(backend) == backendClaude {
 		fs = listClaudeSessions(cwd)
 	}
 	merged := mergeWithStore(fs, s, cwd)

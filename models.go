@@ -51,7 +51,14 @@ func fallbackModelItems(backend string) []pickerItem {
 // not harmless generally — a backend that opens its conversation during the
 // handshake has no conversation if it fails, and every later turn fails with a
 // message about internal state instead of the reason.
-type engineInitErrMsg struct{ err error }
+type engineInitErrMsg struct {
+	engine Engine
+	err    error
+}
+
+// engineReadyMsg reports a handshake that succeeded. A first turn waits for it,
+// because codex has no thread to put one in before then.
+type engineReadyMsg struct{ engine Engine }
 
 // requestModels runs the initialize handshake so the model list is cached
 // before the user opens /model. The reply arrives via the stream as a
@@ -59,9 +66,9 @@ type engineInitErrMsg struct{ err error }
 func requestModels(e Engine) tea.Cmd {
 	return func() tea.Msg {
 		if err := e.Initialize(); err != nil {
-			return engineInitErrMsg{err: err}
+			return engineInitErrMsg{engine: e, err: err}
 		}
-		return nil
+		return engineReadyMsg{engine: e}
 	}
 }
 

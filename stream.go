@@ -13,6 +13,14 @@ import (
 // handleEvent routes one parsed stream-json envelope into the model. Called
 // from Update on every streamMsg; mutates m and rebuilds via the add helpers.
 func (m *model) handleEvent(e Envelope) {
+	// busy covers only the turns cathode sends. claude opens one of its own when
+	// something it left in the background ends, and a switch must not cut it off.
+	switch {
+	case e.Type == "result":
+		m.turnOpen = false
+	case e.Type == "assistant", e.Type == "user", e.Type == "system" && e.Subtype == "init":
+		m.turnOpen = true
+	}
 	switch e.Type {
 	case "system":
 		switch e.Subtype {

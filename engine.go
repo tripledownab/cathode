@@ -22,10 +22,11 @@ import (
 // actively strip it), claude uses whatever `claude login` established — your
 // Max subscription.
 type claudeEngine struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	mu     sync.Mutex // serialises writes to stdin
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	stdout  io.ReadCloser
+	closing sync.Once  // a switch and an exit can both close it; the second waits for the first
+	mu      sync.Mutex // serialises writes to stdin
 }
 
 // EngineConfig holds the few knobs worth exposing. Wire your internal tools in
@@ -165,7 +166,9 @@ func (e *claudeEngine) Send(text string) error {
 // draining p.Send, Pipe stops draining stdout, claude blocks writing and never
 // exits). Post-Run, p.Send is a no-op so Pipe keeps draining and an idle claude
 // exits promptly on stdin EOF; a busy one is killed after a short grace.
-func (e *claudeEngine) Close() {
+func (e *claudeEngine) Close() { e.closing.Do(e.end) }
+
+func (e *claudeEngine) end() {
 	if e.stdin != nil {
 		_ = e.stdin.Close() // EOF asks an idle claude to exit cleanly
 	}

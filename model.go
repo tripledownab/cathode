@@ -63,6 +63,10 @@ type model struct {
 	backend   string       // which agent CLI is being driven; see agentname.go
 	engineCfg EngineConfig // the launch config, reused when /backend re-spawns
 	prog      *progRef     // the running program, for piping a swapped engine
+	handoff   *handoff     // non-nil while the running agent writes its note (handoff.go)
+	running   *running     // every process started, for main to end
+	turnOpen  bool         // claude is in a turn, also one it opened itself; see handleEvent
+	opening   string       // the first turn, until the engine is ready for one
 	approvals *Approvals
 	md        *glamour.TermRenderer
 	hist      *history
@@ -240,7 +244,8 @@ func newModel(cfg launchConfig) model {
 	applyTheme(st.Theme) // re-skin all styles to the persisted theme before first paint
 	m := model{
 		engine: cfg.Engine, backend: cfg.Backend, approvals: cfg.Approvals,
-		engineCfg: cfg.EngineCfg, prog: cfg.Prog,
+		engineCfg: cfg.EngineCfg, prog: cfg.Prog, opening: cfg.Opening,
+		running:  &running{engines: []Engine{cfg.Engine}},
 		hist:     openHistory(),
 		sessions: openSessionStore(),
 		input:    ta, sp: sp,
@@ -372,4 +377,14 @@ func waitApproval(a *Approvals) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg { return pendingApprovalMsg{req: <-a.pending} }
+}
+
+// nextApproval waits again after an answer. On codex the answer was to a request
+// of its own, and claude's server, kept for the way back, still has its waiter:
+// a second one would put two approvals in a pane that holds one.
+func (m *model) nextApproval() tea.Cmd {
+	if sessionBackend(m.backend) == backendCodex {
+		return nil
+	}
+	return waitApproval(m.approvals)
 }

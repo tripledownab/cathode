@@ -28,9 +28,10 @@ import (
 // the setters here record the value and the next turn applies it, which is why
 // they cannot fail and never touch the wire.
 type codexEngine struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	stdout  io.ReadCloser
+	closing sync.Once // a switch and an exit can both close it; the second waits for the first
 
 	wmu     sync.Mutex // serialises writes to stdin
 	pending *codexPending
@@ -126,7 +127,9 @@ func (e *codexEngine) Pipe(p *tea.Program) {
 
 // Close ends the session. Same ordering rule as claudeEngine.Close: main calls
 // it after the Bubble Tea program returns, never from the Update loop.
-func (e *codexEngine) Close() {
+func (e *codexEngine) Close() { e.closing.Do(e.end) }
+
+func (e *codexEngine) end() {
 	if e.stdin != nil {
 		_ = e.stdin.Close()
 	}
