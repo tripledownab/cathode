@@ -206,13 +206,13 @@ func TestCodexAdapterMapsFramesToEntries(t *testing.T) {
 
 	m.handleCodexEvent(codexFrame{
 		Method: "thread/tokenUsage/updated",
-		Params: json.RawMessage(`{"tokenUsage":{"total":{"inputTokens":1000,"outputTokens":50},"modelContextWindow":258400}}`),
+		Params: json.RawMessage(`{"tokenUsage":{"total":{"inputTokens":9000,"outputTokens":50},"last":{"inputTokens":1000,"outputTokens":5},"modelContextWindow":258400}}`),
 	})
 	if m.ctxLimit != 258400 {
 		t.Errorf("ctxLimit = %d, want the reported window rather than a guess", m.ctxLimit)
 	}
 	if m.ctxTokens != 1000 {
-		t.Errorf("ctxTokens = %d", m.ctxTokens)
+		t.Errorf("ctxTokens = %d, want the last request and not the thread's total", m.ctxTokens)
 	}
 
 	m.handleCodexEvent(codexFrame{
@@ -222,6 +222,15 @@ func TestCodexAdapterMapsFramesToEntries(t *testing.T) {
 	last := m.entries[len(m.entries)-1]
 	if last.kind != entAgent || last.text != "hello there" {
 		t.Errorf("agent message = %+v, want entAgent", last)
+	}
+
+	// Reasoning is a list of strings, and its opening event draws nothing.
+	reasoning := json.RawMessage(`{"item":{"type":"reasoning","id":"r1","summary":["look","then act"],"content":[]}}`)
+	count := len(m.entries)
+	m.handleCodexEvent(codexFrame{Method: "item/started", Params: reasoning})
+	m.handleCodexEvent(codexFrame{Method: "item/completed", Params: reasoning})
+	if last := m.entries[len(m.entries)-1]; len(m.entries) != count+1 || last.kind != entThinking || last.text != "look\n\nthen act" {
+		t.Errorf("reasoning gave %d entries, the last %+v", len(m.entries)-count, last)
 	}
 
 	// The user's own turn is already in the transcript; echoing it would double it.

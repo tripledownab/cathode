@@ -354,6 +354,10 @@ func (m model) handleEnter() (model, tea.Cmd, bool) {
 		m.add(entInfo, "→ the first prompt goes before this one · "+agentName(m.backend)+" is starting")
 		return m, nil, true
 	}
+	if m.starting() {
+		m.add(entInfo, "→ not sent yet · "+agentName(m.backend)+" is starting")
+		return m, nil, true
+	}
 	m.input.SetValue("")
 	cmd := m.sendTurn(text)
 	return m, cmd, true

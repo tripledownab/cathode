@@ -137,6 +137,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.engine != m.engine {
 			break // /backend replaced it, and closing it is what failed the handshake
 		}
+		m.started = msg.engine // a prompt now gets the engine's own error
 		m.add(entError, "handshake failed: "+msg.err.Error())
 		if m.opening != "" {
 			// Back to the prompt, where it can be sent to whatever starts next.
@@ -146,6 +147,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case engineReadyMsg:
+		m.started = msg.engine
 		cmds = append(cmds, m.startOpening(msg.engine))
 
 	case handoffMsg:

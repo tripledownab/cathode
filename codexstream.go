@@ -23,6 +23,8 @@ func (m *model) handleCodexEvent(f codexFrame) {
 	switch f.Method {
 	case "thread/started":
 		m.noteCodexThread(f)
+	case codexResumeMethod:
+		m.replayCodex(f)
 	case "turn/started":
 		m.busy = true
 	case "turn/completed", "turn/failed":
@@ -116,13 +118,17 @@ func (m *model) noteCodexTurnEnd(f codexFrame) {
 func (m *model) noteCodexTokens(f codexFrame) {
 	var p struct {
 		TokenUsage struct {
+			// total adds up every request of the thread, and last is the newest
+			// one, which is what the context holds now.
+			Total struct {
+				OutputTokens int `json:"outputTokens"`
+			} `json:"total"`
 			// inputTokens already counts the cached portion — the sibling
 			// cachedInputTokens is a subset of it, not an addition, so adding
 			// the two would roughly double the reported context.
-			Total struct {
-				InputTokens  int `json:"inputTokens"`
-				OutputTokens int `json:"outputTokens"`
-			} `json:"total"`
+			Last struct {
+				InputTokens int `json:"inputTokens"`
+			} `json:"last"`
 			ModelContextWindow int `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
 	}
@@ -133,5 +139,5 @@ func (m *model) noteCodexTokens(f codexFrame) {
 		m.ctxLimit = w
 	}
 	m.outTokens = p.TokenUsage.Total.OutputTokens
-	m.observeCtx(p.TokenUsage.Total.InputTokens)
+	m.observeCtx(p.TokenUsage.Last.InputTokens)
 }

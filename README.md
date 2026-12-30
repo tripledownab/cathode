@@ -127,7 +127,7 @@ The codex backend is newer and narrower than the claude one:
   question that offers no options, or asks for a secret, is left unanswered —
   the picker chooses between options and cannot take typed input.
 - `/sysprompt` and `/mcp` are claude-only and are hidden on codex rather than
-  offered and inert. Session replay and `/compact` are claude-only too.
+  offered and inert. `/compact` is claude-only too.
 - `@path` inserts a path but does not inject the file. Only claude expands an
   `@` mention into file contents; codex reads the file itself with a tool.
 
@@ -181,6 +181,7 @@ Small files by responsibility (the project keeps each one scannable).
 | `handoff.go`, `handoffnote.go` | the wait for the note a switch hands over, and the run that writes it |
 | `engine.go` | the long-lived `claude` subprocess: spawn, env-scrub, bidirectional NDJSON stdin/stdout |
 | `codex*.go` | the codex backend: JSON-RPC framing, thread and turn lifecycle, event adapter |
+| `codexreplay.go` | puts the last messages of a resumed codex thread back on screen |
 | `agentname.go` | every user-visible mention of the agent, so a label cannot name the wrong one |
 | `events.go` | `Envelope` structs + parser for the stream-json output |
 | `control.go` | control-request envelopes on stdin (set permission mode, interrupt) |

@@ -5,7 +5,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -66,6 +65,7 @@ type model struct {
 	handoff   *handoff     // non-nil while the running agent writes its note (handoff.go)
 	running   *running     // every process started, for main to end
 	turnOpen  bool         // claude is in a turn, also one it opened itself; see handleEvent
+	started   Engine       // the engine whose handshake is over; see starting
 	opening   string       // the first turn, until the engine is ready for one
 	approvals *Approvals
 	md        *glamour.TermRenderer
@@ -273,7 +273,8 @@ func newModel(cfg launchConfig) model {
 	m.makeRenderer()
 	// On resume, replay the last N turns from claude's own JSONL so the
 	// transcript isn't empty after re-exec. claude itself loads the session
-	// into context — this is purely a visual rehydrate.
+	// into context — this is purely a visual rehydrate. A codex thread has no
+	// such file: codex is asked for it once it runs (codexreplay.go).
 	if cfg.ResumeID != "" {
 		// We already know which session this is, so say so now. claude does not
 		// emit its system/init line until the first turn of a process, so
@@ -285,10 +286,9 @@ func newModel(cfg launchConfig) model {
 		// Skip the boot splash: the user already picked the session, so drop
 		// them straight back into the transcript.
 		m.splash = false
-		const replayMax = 40
 		prior, ctxTok := loadPriorTranscript(cfg.ResumeID, replayMax)
 		if len(prior) > 0 {
-			m.entries = append(m.entries, entry{kind: entInfo, text: fmt.Sprintf("— resumed · replaying last %d entries —", len(prior))})
+			m.entries = append(m.entries, entry{kind: entInfo, text: replayedLine(len(prior))})
 			m.entries = append(m.entries, prior...)
 		}
 		// Seed the context gauge from the resumed session's last turn so it
@@ -377,6 +377,12 @@ func waitApproval(a *Approvals) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg { return pendingApprovalMsg{req: <-a.pending} }
+}
+
+// starting reports a codex that cannot take a turn yet. claude can: it reads
+// its input when it is ready.
+func (m *model) starting() bool {
+	return sessionBackend(m.backend) == backendCodex && m.started != m.engine
 }
 
 // nextApproval waits again after an answer. On codex the answer was to a request

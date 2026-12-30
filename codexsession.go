@@ -105,6 +105,11 @@ func (e *codexEngine) openThread() error {
 	if out.Thread.ID == "" {
 		return errors.New("codex: " + method + " returned no thread id")
 	}
+	// Before the id, without which Send refuses, so that no turn is in the
+	// thread yet when the UI gets its history.
+	if resume != "" {
+		e.emitResumed(res)
+	}
 	e.mu.Lock()
 	e.threadID = out.Thread.ID
 	e.mu.Unlock()

@@ -256,3 +256,61 @@ func TestCodexLiveModelListReachesThePicker(t *testing.T) {
 		}
 	}
 }
+
+// TestCodexLiveResumeReplays holds one turn, then resumes the thread in a second
+// process, which is what ctrl+r does.
+func TestCodexLiveResumeReplays(t *testing.T) {
+	if os.Getenv("CATHODE_CODEX_LIVE") == "" {
+		t.Skip("set CATHODE_CODEX_LIVE=1 to run against the real codex CLI")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	open := func(resume string) (*codexEngine, model, chan codexFrame) {
+		e, err := newCodexEngine(codexEngineConfig{Mode: "build", Cwd: dir, ResumeID: resume})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(e.Close)
+		frames := make(chan codexFrame, 256)
+		sinkTo(e, frames, nil)
+		if err := e.Initialize(); err != nil {
+			t.Fatal(err)
+		}
+		return e, newModel(launchConfig{Engine: e, Backend: backendCodex, Mode: "build", Spinner: "bar", ResumeID: resume}), frames
+	}
+	until := func(m *model, frames chan codexFrame, method string) {
+		t.Helper()
+		for deadline := time.After(2 * time.Minute); ; {
+			select {
+			case f := <-frames:
+				if m.handleCodexEvent(f); f.Method == method {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no %s:\n%s", method, transcript(*m))
+			}
+		}
+	}
+
+	e, m, frames := open("")
+	if err := e.Send("Create a file named kingfisher.txt that holds the word heron, then reply with DONE."); err != nil {
+		t.Fatal(err)
+	}
+	until(&m, frames, "turn/completed")
+	thread := m.session
+	e.Close()
+
+	_, m, frames = open(thread)
+	until(&m, frames, codexResumeMethod)
+	t.Logf("replayed:\n%s", transcript(m))
+	var cards int // a shell command or an edit: codex picks
+	for _, e := range m.entries {
+		if e.kind == entDiff || e.kind == entTool {
+			cards++
+		}
+	}
+	if m.session != thread || m.modelID == "" || cards == 0 ||
+		!strings.Contains(transcript(m), "Create a file named kingfisher.txt") || !strings.Contains(transcript(m), "DONE") {
+		t.Errorf("session %q, model %q, %d cards", m.session, m.modelID, cards)
+	}
+}

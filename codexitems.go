@@ -21,7 +21,6 @@ func (m *model) codexItem(f codexFrame, started bool) {
 	var head struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
-		Text string `json:"text"`
 	}
 	if json.Unmarshal(p.Item, &head) != nil {
 		return
@@ -32,33 +31,10 @@ func (m *model) codexItem(f codexFrame, started bool) {
 		// Already in the transcript: sendTurn adds the typed text before the
 		// turn opens, the same reason stream.go hides claude's echo.
 		return
-	case "agentMessage":
+	case "agentMessage", "reasoning":
 		if started {
 			return // text arrives on completion
 		}
-		if t := strings.TrimSpace(head.Text); t != "" {
-			m.add(entAgent, t)
-		}
-	case "reasoning":
-		if started {
-			return
-		}
-		if t := codexReasoningText(p.Item); t != "" {
-			m.add(entThinking, t)
-		}
-	case "fileChange":
-		if !started {
-			return
-		}
-		if head.ID != "" && !m.noteToolCard(head.ID) {
-			return
-		}
-		if ds := codexFileDiffs(p.Item, m.agentCwd); len(ds) > 0 {
-			m.addDiffs(ds)
-			return
-		}
-		m.addTool(head.Type, p.Item)
-
 	default:
 		// A tool item. Its content is on the opening event, and the id pairs it
 		// with the approval request that may follow, so noteToolCard keeps the
@@ -69,8 +45,33 @@ func (m *model) codexItem(f codexFrame, started bool) {
 		if head.ID != "" && !m.noteToolCard(head.ID) {
 			return
 		}
-		m.addTool(head.Type, p.Item)
 	}
+	if e, ok := codexEntry(head.Type, p.Item, m.agentCwd); ok {
+		m.entries = append(m.entries, e)
+		m.rebuild()
+	}
+}
+
+// codexEntry is how one item looks in the transcript, live and on a replay. It
+// reports false for an item with nothing to show.
+func codexEntry(kind string, item json.RawMessage, root string) (entry, bool) {
+	switch kind {
+	case "agentMessage":
+		var a struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(item, &a)
+		t := strings.TrimSpace(a.Text)
+		return entry{kind: entAgent, text: t}, t != ""
+	case "reasoning":
+		t := codexReasoningText(item)
+		return entry{kind: entThinking, text: t}, t != ""
+	case "fileChange":
+		if ds := codexFileDiffs(item, root); len(ds) > 0 {
+			return entry{kind: entDiff, diffs: ds}, true
+		}
+	}
+	return entry{kind: entTool, toolName: kind, toolInput: item}, true
 }
 
 // codexFileDiffs turns an item/fileChange into diff cards.
@@ -142,28 +143,14 @@ func codexShortPath(p, root string) string {
 // interactive UI shows, so prefer it and fall back to the full content.
 func codexReasoningText(raw json.RawMessage) string {
 	var r struct {
-		Summary []struct {
-			Text string `json:"text"`
-		} `json:"summary"`
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
+		Summary []string `json:"summary"`
+		Content []string `json:"content"`
 	}
 	if json.Unmarshal(raw, &r) != nil {
 		return ""
 	}
-	var b []string
-	for _, s := range r.Summary {
-		if t := strings.TrimSpace(s.Text); t != "" {
-			b = append(b, t)
-		}
+	if t := strings.TrimSpace(strings.Join(r.Summary, "\n\n")); t != "" {
+		return t
 	}
-	if len(b) == 0 {
-		for _, c := range r.Content {
-			if t := strings.TrimSpace(c.Text); t != "" {
-				b = append(b, t)
-			}
-		}
-	}
-	return strings.Join(b, "\n\n")
+	return strings.TrimSpace(strings.Join(r.Content, "\n\n"))
 }
