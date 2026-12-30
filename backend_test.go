@@ -30,6 +30,7 @@ func (f *fakeEngine) Send(text string) error { f.sent = append(f.sent, text); re
 // needs it.
 func (f *fakeEngine) Close()                              { f.closing.Do(func() { f.shutdown = true }) }
 func (f *fakeEngine) Initialize() error                   { return nil }
+func (f *fakeEngine) Compact() error                      { return f.Send("/compact") }
 func (f *fakeEngine) Interrupt() error                    { return nil }
 func (f *fakeEngine) SetPermissionMode(mode string) error { return nil }
 func (f *fakeEngine) SetModel(m string) error             { return nil }

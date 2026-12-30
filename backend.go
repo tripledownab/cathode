@@ -14,8 +14,8 @@ import tea "github.com/charmbracelet/bubbletea"
 // leaking into a hundred call sites.
 //
 // The methods are the whole vocabulary the UI needs: one to open a turn, one to
-// abort it, two to change settings mid-session, one handshake, plus the
-// lifecycle pair main owns (Pipe and Close).
+// compact the context, one to abort either, two to change settings mid-session,
+// one handshake, plus the lifecycle pair main owns (Pipe and Close).
 //
 // Close has the ordering constraint documented on claudeEngine.Close: main
 // calls it AFTER the Bubble Tea program returns, never from the Update loop.
@@ -24,6 +24,9 @@ type Engine interface {
 	Send(text string) error
 	// Initialize runs the startup handshake that reports session capabilities.
 	Initialize() error
+	// Compact asks the agent to summarise the conversation, to free up context.
+	// It must be idle: codex stops a turn that is running.
+	Compact() error
 	// Interrupt asks the subprocess to abort the turn in flight.
 	Interrupt() error
 	// SetPermissionMode switches permission mode without a restart. mode is a

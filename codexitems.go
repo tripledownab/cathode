@@ -31,6 +31,9 @@ func (m *model) codexItem(f codexFrame, started bool) {
 		// Already in the transcript: sendTurn adds the typed text before the
 		// turn opens, the same reason stream.go hides claude's echo.
 		return
+	case "contextCompaction":
+		m.noteCodexCompaction(started)
+		return
 	case "agentMessage", "reasoning":
 		if started {
 			return // text arrives on completion
@@ -66,6 +69,8 @@ func codexEntry(kind string, item json.RawMessage, root string) (entry, bool) {
 	case "reasoning":
 		t := codexReasoningText(item)
 		return entry{kind: entThinking, text: t}, t != ""
+	case "contextCompaction":
+		return entry{kind: entInfo, text: compactDoneText}, true
 	case "fileChange":
 		if ds := codexFileDiffs(item, root); len(ds) > 0 {
 			return entry{kind: entDiff, diffs: ds}, true

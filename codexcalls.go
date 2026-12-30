@@ -84,7 +84,7 @@ func (e *codexEngine) fire(method string, params any, onResult func(json.RawMess
 		select {
 		case f := <-ch:
 			if f.Error != nil {
-				e.emitError(method + ": " + f.Error.Error())
+				e.emitRefusal(method, f.Error.Error())
 				return
 			}
 			if onResult != nil {
@@ -92,7 +92,7 @@ func (e *codexEngine) fire(method string, params any, onResult func(json.RawMess
 			}
 		case <-time.After(codexCallTimeout):
 			e.pending.abandon(id)
-			e.emitError(fmt.Sprintf("%s: no reply within %s", method, codexCallTimeout))
+			e.emitRefusal(method, fmt.Sprintf("no reply within %s", codexCallTimeout))
 		}
 	}()
 	return nil
@@ -100,7 +100,22 @@ func (e *codexEngine) fire(method string, params any, onResult func(json.RawMess
 
 // emitError raises a synthetic frame so a failed background call is visible in
 // the transcript rather than only in a -debug log.
-func (e *codexEngine) emitError(msg string) {
-	b, _ := json.Marshal(map[string]string{"message": msg})
+func (e *codexEngine) emitError(msg string) { e.raise(msg, false) }
+
+// emitRefusal is emitError for a request. It also tells the UI when this was a
+// request for a turn that did not start. One that codex refused while a turn is
+// running, which it would have joined, leaves that turn as it is.
+func (e *codexEngine) emitRefusal(method, why string) {
+	e.mu.Lock()
+	refused := e.turnID == "" && (method == "turn/start" || method == "thread/compact/start")
+	if refused {
+		e.opening, e.stopNext = false, false
+	}
+	e.mu.Unlock()
+	e.raise(method+": "+why, refused)
+}
+
+func (e *codexEngine) raise(msg string, refused bool) {
+	b, _ := json.Marshal(map[string]any{"message": msg, "refused": refused})
 	e.emit(codexFrame{Method: codexErrorMethod, Params: b})
 }

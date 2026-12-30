@@ -26,7 +26,7 @@ func (m *model) handleCodexEvent(f codexFrame) {
 	case codexResumeMethod:
 		m.replayCodex(f)
 	case "turn/started":
-		m.busy = true
+		m.busy, m.codexTurn = true, true
 	case "turn/completed", "turn/failed":
 		m.noteCodexTurnEnd(f)
 	case "item/started":
@@ -46,8 +46,12 @@ func (m *model) handleCodexEvent(f codexFrame) {
 			Error   struct {
 				Message string `json:"message"`
 			} `json:"error"`
+			Refused bool `json:"refused"` // ours: fire
 		}
 		_ = json.Unmarshal(f.Params, &p)
+		if p.Refused {
+			m.closeCodexTurn() // it did not start, so no turn end will follow
+		}
 		msg := p.Message
 		if msg == "" {
 			msg = p.Error.Message
@@ -57,7 +61,7 @@ func (m *model) handleCodexEvent(f codexFrame) {
 		}
 		m.add(entError, "✗ "+msg)
 	case codexClosedMethod:
-		m.busy = false
+		m.closeCodexTurn()
 		m.add(entInfo, "— session ended —")
 	}
 }
@@ -86,10 +90,17 @@ func (m *model) noteCodexThread(f codexFrame) {
 	m.add(entInfo, fmt.Sprintf("— thread %s · %s —", short(p.Thread.ID), m.modelID))
 }
 
+// closeCodexTurn is for every way a turn ends. A bar that is still up then belongs
+// to a compaction that failed or was interrupted.
+func (m *model) closeCodexTurn() {
+	m.busy, m.codexTurn, m.compactAsked = false, false, false
+	m.stopCompacting()
+}
+
 // noteCodexTurnEnd closes out a turn. There is no USD figure to report on a
 // subscription, so the line carries what codex does report: how long it took.
 func (m *model) noteCodexTurnEnd(f codexFrame) {
-	m.busy = false
+	m.closeCodexTurn()
 	var p struct {
 		Turn struct {
 			DurationMS int `json:"durationMs"`
@@ -128,6 +139,7 @@ func (m *model) noteCodexTokens(f codexFrame) {
 			// the two would roughly double the reported context.
 			Last struct {
 				InputTokens int `json:"inputTokens"`
+				TotalTokens int `json:"totalTokens"`
 			} `json:"last"`
 			ModelContextWindow int `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
@@ -139,5 +151,11 @@ func (m *model) noteCodexTokens(f codexFrame) {
 		m.ctxLimit = w
 	}
 	m.outTokens = p.TokenUsage.Total.OutputTokens
-	m.observeCtx(p.TokenUsage.Last.InputTokens)
+	size := p.TokenUsage.Last.InputTokens
+	if size == 0 {
+		// After a compaction there was no request to count, and codex puts its
+		// own estimate of the new context in the total alone.
+		size = p.TokenUsage.Last.TotalTokens
+	}
+	m.observeCtx(size)
 }

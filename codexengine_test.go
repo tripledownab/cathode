@@ -49,7 +49,8 @@ while IFS= read -r line; do
     *'"initialize"'*)   printf '{"id":%s,"result":{"userAgent":"fake"}}\n' "$id" ;;
     *'"thread/start"'*) printf '{"method":"thread/started","params":{"thread":{"id":"th-1"}}}\n'
                         printf '{"id":%s,"result":{"thread":{"id":"th-1"},"model":"fake-model"}}\n' "$id" ;;
-    *'"turn/start"'*)   printf '{"id":%s,"result":{"turn":{"id":"tu-1"}}}\n' "$id" ;;
+    *'"turn/start"'*)   printf '{"id":%s,"result":{"turn":{"id":"tu-1"}}}\n' "$id"
+                        printf '{"method":"turn/started","params":{"turn":{"id":"tu-1"}}}\n' ;;
   esac
 done
 `
@@ -106,8 +107,8 @@ func TestCodexSendRefusesBeforeInitialize(t *testing.T) {
 	}
 }
 
-// The turn id comes back on the turn/start reply, and Interrupt needs it
-// alongside the thread id.
+// The turn id comes with turn/started, and Interrupt needs it alongside the
+// thread id.
 func TestCodexSendRecordsTheTurnID(t *testing.T) {
 	fakeAppServer(t, echoServer)
 
@@ -123,7 +124,7 @@ func TestCodexSendRecordsTheTurnID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Send is deliberately non-blocking, so the id lands on the reply goroutine.
+	// Send is deliberately non-blocking, so the id lands on the reader goroutine.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		e.mu.Lock()
@@ -134,7 +135,7 @@ func TestCodexSendRecordsTheTurnID(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Error("turn id was never recorded from the turn/start reply")
+	t.Error("turn id was never recorded from turn/started")
 }
 
 // A backend that dies must not leave the UI waiting out a 60s timeout per call.

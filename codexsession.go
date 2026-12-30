@@ -117,8 +117,8 @@ func (e *codexEngine) openThread() error {
 }
 
 // Send opens one turn. Non-blocking: turn/start replies as soon as the turn is
-// accepted, long before it finishes, and the reply carries the turn id that
-// Interrupt needs.
+// accepted, long before it finishes. The reply names the turn too, but it is
+// handled beside the reader and could put back a turn that has ended (noteTurn).
 func (e *codexEngine) Send(text string) error {
 	e.mu.Lock()
 	thread, mode, model := e.threadID, e.mode, e.model
@@ -137,25 +137,30 @@ func (e *codexEngine) Send(text string) error {
 	if model != "" {
 		params["model"] = model
 	}
-	return e.fire("turn/start", params, func(res json.RawMessage) {
-		var out struct {
-			Turn struct {
-				ID string `json:"id"`
-			} `json:"turn"`
-		}
-		if json.Unmarshal(res, &out) == nil && out.Turn.ID != "" {
-			e.mu.Lock()
-			e.turnID = out.Turn.ID
-			e.mu.Unlock()
-		}
-	})
+	return e.open("turn/start", params)
+}
+
+// open asks for a turn, or for a place in the one that is running.
+func (e *codexEngine) open(method string, params any) error {
+	e.mu.Lock()
+	e.opening = e.turnID == ""
+	e.mu.Unlock()
+	err := e.fire(method, params, nil)
+	if err != nil {
+		e.mu.Lock()
+		e.opening = false
+		e.mu.Unlock()
+	}
+	return err
 }
 
 // Interrupt aborts the running turn. codex needs the turn id as well as the
-// thread id, so there is nothing to do when no turn is in flight.
+// thread id, so a turn that has not started yet is aborted when it does
+// (noteTurn), and with no turn at all there is nothing to do.
 func (e *codexEngine) Interrupt() error {
 	e.mu.Lock()
 	thread, turn := e.threadID, e.turnID
+	e.stopNext = turn == "" && e.opening
 	e.mu.Unlock()
 	if thread == "" || turn == "" {
 		return nil // no turn running; the UI clears busy either way

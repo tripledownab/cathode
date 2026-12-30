@@ -65,7 +65,12 @@ func (e *codexEngine) noteTurn(f codexFrame) {
 		if json.Unmarshal(f.Params, &p) == nil {
 			e.mu.Lock()
 			e.turnID = p.Turn.ID
+			stop := e.stopNext
+			e.opening, e.stopNext = false, false
 			e.mu.Unlock()
+			if stop {
+				_ = e.Interrupt() // a failed write means that codex is gone
+			}
 		}
 	case "turn/completed", "turn/failed":
 		e.mu.Lock()
