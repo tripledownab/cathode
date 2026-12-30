@@ -342,7 +342,7 @@ func (m model) handleEnter() (model, tea.Cmd, bool) {
 	// Slash command intercept: our in-process commands run here. A command we
 	// don't recognize is NOT an error — it falls through to the send path below
 	// and goes to claude as a normal turn, so claude's own / custom / plugin
-	// slash commands (and prompt templates) still run, the way /compact does.
+	// slash commands (and prompt templates) still run.
 	if strings.HasPrefix(text, "/") {
 		if nm, cmd, handled := runSlash(&m, text); handled {
 			nm.input.SetValue("")
@@ -356,6 +356,10 @@ func (m model) handleEnter() (model, tea.Cmd, bool) {
 	}
 	if m.starting() {
 		m.add(entInfo, "→ not sent yet · "+agentName(m.backend)+" is starting")
+		return m, nil, true
+	}
+	if m.compactAsked {
+		m.add(entInfo, "→ not sent yet · "+agentName(m.backend)+" is compacting")
 		return m, nil, true
 	}
 	m.input.SetValue("")
@@ -394,5 +398,8 @@ func (m *model) openTurn(text string) tea.Cmd {
 		m.sessions.Touch(m.session, m.modelID, cwd, truncFirst(text), m.backend, time.Now())
 	}
 	m.busy = true
+	if sessionBackend(m.backend) == backendCodex {
+		m.codexTurn = true
+	}
 	return m.armSpinnerIfNeeded()
 }

@@ -40,8 +40,11 @@ const (
 
 // compactHintFor is the note for a compaction of the given pre-compact context
 // size. Zero (size unknown) takes the larger estimate — better to over-warn
-// than to make a two-minute wait look overdue.
+// than to make a two-minute wait look overdue. Below zero there is no hint.
 func compactHintFor(preTokens int) string {
+	if preTokens < 0 {
+		return ""
+	}
 	if preTokens > 0 && preTokens < compactSmallCtx {
 		return " · ~1m typical"
 	}

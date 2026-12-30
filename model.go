@@ -129,6 +129,12 @@ type model struct {
 	// compactFrom is ctxTokens as it stood when compaction began — the bar's
 	// duration hint is bucketed on it, and the gauge is zeroed mid-run.
 	compactFrom int
+	// compactAsked is set on codex from /compact to the end of the turn it opens,
+	// in which codex takes no prompts (codexcompact.go).
+	compactAsked bool
+	// codexTurn is set while codex is in a turn. busy goes off at esc, and the turn
+	// ends a little later.
+	codexTurn bool
 	// ctrlCAt is when Ctrl+C was last pressed. The first press clears the prompt
 	// and cancels the running turn (or, idle with an empty prompt, does nothing)
 	// and arms an "again to exit" hint; a second press within ctrlCExitWindow

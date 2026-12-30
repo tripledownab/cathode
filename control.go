@@ -51,8 +51,10 @@ func (e *claudeEngine) Initialize() error {
 	return e.sendControl("init", map[string]string{"subtype": "initialize"})
 }
 
-// (/compact is not a control request — it's a built-in slash command sent as a
-// user turn; see the compact command in commands.go.)
+// Compact is not a control request: /compact is a built-in claude slash command,
+// so it goes as a user turn and the CLI runs it. Progress and the outcome arrive
+// as system/status events (see handleEvent).
+func (e *claudeEngine) Compact() error { return e.Send("/compact") }
 
 // Interrupt asks the running subprocess to abort the current turn. Whether it
 // lands depends on what claude was doing when it arrived (it can hit

@@ -50,6 +50,8 @@ type codexEngine struct {
 	resumeID string     // thread to resume on Initialize, or ""
 	threadID string
 	turnID   string // live turn, learned from turn/started; interrupt needs it
+	opening  bool   // a turn was asked for, and none has started yet
+	stopNext bool   // interrupted while opening, so the turn goes when it starts
 	mode     string // cathode mode, applied at the next turn/start
 	model    string
 	// sink is where anything bound for the UI goes. Pipe sets it; until then

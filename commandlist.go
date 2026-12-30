@@ -183,16 +183,20 @@ func slashCommands() []slashCmd {
 			name: "compact",
 			desc: "summarise older turns to free up context",
 			exec: func(m *model, _ string) (model, tea.Cmd) {
-				// /compact is a built-in claude slash command, not a control
-				// request — send it as a user turn so the CLI runs it. Progress
-				// and the outcome arrive as system/status events (see handleEvent).
-				if m.busy {
+				if m.busy || m.codexTurn {
 					m.add(entInfo, "busy — try /compact after the current turn")
 					return *m, nil
 				}
-				if err := m.engine.Send("/compact"); err != nil {
+				if m.starting() {
+					m.add(entInfo, "→ not compacted · "+agentName(m.backend)+" is starting")
+					return *m, nil
+				}
+				if err := m.engine.Compact(); err != nil {
 					m.add(entError, "compact failed: "+err.Error())
 					return *m, nil
+				}
+				if sessionBackend(m.backend) == backendCodex {
+					m.compactAsked, m.codexTurn = true, true
 				}
 				m.busy = true
 				return *m, m.armSpinnerIfNeeded()

@@ -78,7 +78,11 @@ func (m model) renderBackground() string {
 	// out of the transcript (which caches its renders per entry). The spinner
 	// tick is what keeps frames coming; see compact.go.
 	if m.compacting() {
-		parts = append(parts, compactBar(m.w, time.Since(m.compactAt), m.sp.View(), m.settings.Bar, m.compactFrom))
+		size := m.compactFrom
+		if sessionBackend(m.backend) == backendCodex {
+			size = -1 // the typical durations were measured on claude
+		}
+		parts = append(parts, compactBar(m.w, time.Since(m.compactAt), m.sp.View(), m.settings.Bar, size))
 	}
 	parts = append(parts,
 		prompt,

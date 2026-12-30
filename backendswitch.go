@@ -186,6 +186,7 @@ func (m *model) resetForBackend() {
 	m.ctxTokens = 0
 	m.busy, m.turnOpen = false, false
 	m.stopCompacting()
+	m.compactAsked, m.codexTurn = false, false
 
 	// The context window belongs to the model that is gone. Back to the -ctx
 	// floor until the new backend reports or grows past it, rather than keeping
