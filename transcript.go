@@ -11,6 +11,9 @@ import (
 	"strings"
 )
 
+// replayMax is how many entries a resume puts back on screen.
+const replayMax = 40
+
 // claudeRecord is the minimal shape we need from one line of claude's session
 // JSONL. Each turn writes a {"type":"user"|"assistant", "message":{...}} record;
 // many other record types (queue-operation, summary, hook events) get ignored.

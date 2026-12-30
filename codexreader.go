@@ -18,10 +18,13 @@ import (
 // read is the single consumer of stdout. It sorts each frame and never blocks
 // on the UI: a reply goes to its waiter, everything else goes to the program.
 func (e *codexEngine) read() {
-	sc := bufio.NewScanner(e.stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024) // tool output can be large
-	for sc.Scan() {
-		line := sc.Bytes()
+	// Not a Scanner, which stops for good at a line over its limit: a resume
+	// returns the whole thread in one, with any images in it.
+	in := bufio.NewReader(e.stdout)
+	var err error
+	for err == nil {
+		var line []byte
+		line, err = in.ReadBytes('\n') // the last line can come with the error
 		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
 		}

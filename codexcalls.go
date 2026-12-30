@@ -18,9 +18,10 @@ type codexMsg struct{ frame codexFrame }
 // is under a codex-owned prefix, and this makes the distinction checkable
 // rather than a matter of memory.
 const (
-	codexClosedMethod = "cathode/closed" // the subprocess exited
-	codexErrorMethod  = "cathode/error"  // a call failed, and nobody was waiting
-	codexModelsMethod = "cathode/models" // the model list, fetched not streamed
+	codexClosedMethod = "cathode/closed"  // the subprocess exited
+	codexErrorMethod  = "cathode/error"   // a call failed, and nobody was waiting
+	codexModelsMethod = "cathode/models"  // the model list, fetched not streamed
+	codexResumeMethod = "cathode/resumed" // the thread picked up, and its last items
 )
 
 // codexCallTimeout bounds a request that gets no reply. It is generous because
